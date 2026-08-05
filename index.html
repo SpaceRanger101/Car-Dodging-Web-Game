@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>Car Dodging Game</title>
     <style>
         body {
@@ -9,17 +10,19 @@
           display: flex;
           justify-content: center;
           align-items: center;
-          height: 100vh;
+          min-height: 100vh;
           background: #222;
+          font-family: Arial, sans-serif;
         }
 
         #gameArea {
-          width: 300px;
-          height: 500px;
+          width: min(90vw, 360px);
+          height: min(90vh, 640px);
           position: relative;
           overflow: hidden;
           border: 3px solid #111;
           background: #555;
+          touch-action: none;
         }
 
         /* Lane boundaries */
@@ -105,6 +108,33 @@
           cursor: pointer;
           z-index: 200;
         }
+
+        #controls {
+          position: absolute;
+          bottom: 10px;
+          left: 50%;
+          transform: translateX(-50%);
+          display: flex;
+          gap: 12px;
+          z-index: 200;
+        }
+
+        .control-btn {
+          width: 90px;
+          height: 60px;
+          font-size: 32px;
+          border: none;
+          border-radius: 12px;
+          background: rgba(0, 128, 0, 0.9);
+          color: white;
+          cursor: pointer;
+          user-select: none;
+          touch-action: none;
+        }
+
+        .control-btn:active {
+          background: limegreen;
+        }
     </style>
 </head>
 <body>
@@ -119,6 +149,10 @@
     <div class="car" id="player"></div>
     <div id="gameOver">GAME OVER</div>
     <button id="restartBtn">Restart</button>
+    <div id="controls">
+      <button class="control-btn" data-dir="left">◀</button>
+      <button class="control-btn" data-dir="right">▶</button>
+    </div>
 </div>
 
 <script>
@@ -129,6 +163,7 @@
     const livesEl = document.getElementById("lives");
     const gameOverEl = document.getElementById("gameOver");
     const restartBtn = document.getElementById("restartBtn");
+    const controlButtons = document.querySelectorAll(".control-btn");
 
     // Player car
     player.style.backgroundImage = "url('player_car.png')";
@@ -139,17 +174,52 @@
     let speed = 4;
     let lives = 3;
     let keys = {};
+    let controls = { left: false, right: false };
 
-    document.addEventListener("keydown", e => keys[e.key] = true);
-    document.addEventListener("keyup", e => keys[e.key] = false);
+    function getRoadSpecs() {
+      const width = gameArea.clientWidth;
+      const roadWidth = width - 50;
+      return {
+        minLeft: 25,
+        maxLeft: width - 25 - player.clientWidth,
+        laneStep: (roadWidth - player.clientWidth) / 2
+      };
+    }
+
+    function resetPlayerPosition() {
+      const width = gameArea.clientWidth;
+      player.style.left = Math.round((width - player.clientWidth) / 2) + "px";
+    }
+
+    resetPlayerPosition();
+    window.addEventListener("resize", () => {
+      resetPlayerPosition();
+    });
+
+    document.addEventListener("keydown", e => {
+      if (["ArrowLeft", "ArrowRight", "a", "A", "d", "D"].includes(e.key)) {
+        keys[e.key] = true;
+        e.preventDefault();
+      }
+    });
+
+    document.addEventListener("keyup", e => {
+      if (["ArrowLeft", "ArrowRight", "a", "A", "d", "D"].includes(e.key)) {
+        keys[e.key] = false;
+      }
+    });
 
     function movePlayer() {
-      let left = parseInt(window.getComputedStyle(player).getPropertyValue("left"));
-      if (keys["ArrowLeft"] && left > 25) { // stop at left grass
-        player.style.left = (left - 5) + "px";
+      const { minLeft, maxLeft } = getRoadSpecs();
+      let left = parseInt(player.style.left, 10);
+      const leftPressed = keys["ArrowLeft"] || keys["a"] || keys["A"] || controls.left;
+      const rightPressed = keys["ArrowRight"] || keys["d"] || keys["D"] || controls.right;
+
+      if (leftPressed && left > minLeft) {
+        player.style.left = Math.max(minLeft, left - 6) + "px";
       }
-      if (keys["ArrowRight"] && left < 225) { // stop at right grass
-        player.style.left = (left + 5) + "px";
+      if (rightPressed && left < maxLeft) {
+        player.style.left = Math.min(maxLeft, left + 6) + "px";
       }
     }
 
@@ -176,7 +246,8 @@
       if (!gameRunning) return;
       let enemy = document.createElement("div");
       enemy.classList.add("enemy");
-      let lane = 25 + (Math.floor(Math.random() * 3) * 100); // lanes inside road
+      const { laneStep } = getRoadSpecs();
+      let lane = 25 + Math.floor(Math.random() * 3) * laneStep;
       enemy.style.left = lane + "px";
       enemy.style.backgroundImage = Math.random() > 0.5 ? "url('enemy_car1.png')" : "url('enemy_car2.png')";
       enemy.style.top = "-120px";
@@ -240,11 +311,56 @@
       livesEl.textContent = "Lives: 3";
       gameOverEl.style.display = "none";
       restartBtn.style.display = "none";
+      controls.left = false;
+      controls.right = false;
+      keys = {};
+      resetPlayerPosition();
       gameRunning = true;
       loop();
     }
 
     restartBtn.addEventListener("click", restartGame);
+
+    controlButtons.forEach(button => {
+      button.addEventListener("pointerdown", e => {
+        const dir = e.currentTarget.dataset.dir;
+        controls[dir] = true;
+      });
+
+      button.addEventListener("pointerup", e => {
+        const dir = e.currentTarget.dataset.dir;
+        controls[dir] = false;
+      });
+
+      button.addEventListener("pointerleave", e => {
+        const dir = e.currentTarget.dataset.dir;
+        controls[dir] = false;
+      });
+
+      button.addEventListener("pointercancel", e => {
+        const dir = e.currentTarget.dataset.dir;
+        controls[dir] = false;
+      });
+    });
+
+    gameArea.addEventListener("pointerdown", e => {
+      if (e.pointerType === "touch" || e.pointerType === "pen") {
+        const rect = gameArea.getBoundingClientRect();
+        const centerX = rect.left + rect.width / 2;
+        controls.left = e.clientX < centerX;
+        controls.right = e.clientX >= centerX;
+      }
+    });
+
+    gameArea.addEventListener("pointerup", () => {
+      controls.left = false;
+      controls.right = false;
+    });
+
+    gameArea.addEventListener("pointercancel", () => {
+      controls.left = false;
+      controls.right = false;
+    });
 
     function loop() {
       if (!gameRunning) return;
