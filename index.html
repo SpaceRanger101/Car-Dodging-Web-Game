@@ -109,31 +109,22 @@
           z-index: 200;
         }
 
-        #controls {
+        #pauseOverlay {
+          display: none;
           position: absolute;
-          bottom: 10px;
+          top: 50%;
           left: 50%;
-          transform: translateX(-50%);
-          display: flex;
-          gap: 12px;
-          z-index: 200;
-        }
-
-        .control-btn {
-          width: 90px;
-          height: 60px;
-          font-size: 32px;
-          border: none;
+          transform: translate(-50%, -50%);
+          width: 80%;
+          padding: 16px;
+          background: rgba(0, 0, 0, 0.85);
+          color: yellow;
+          text-align: center;
+          font-size: 20px;
+          border: 2px solid white;
           border-radius: 12px;
-          background: rgba(0, 128, 0, 0.9);
-          color: white;
-          cursor: pointer;
-          user-select: none;
-          touch-action: none;
-        }
-
-        .control-btn:active {
-          background: limegreen;
+          z-index: 210;
+          pointer-events: auto;
         }
     </style>
 </head>
@@ -149,10 +140,7 @@
     <div class="car" id="player"></div>
     <div id="gameOver">GAME OVER</div>
     <button id="restartBtn">Restart</button>
-    <div id="controls">
-      <button class="control-btn" data-dir="left">◀</button>
-      <button class="control-btn" data-dir="right">▶</button>
-    </div>
+    <div id="pauseOverlay">Crash! Tap to continue</div>
 </div>
 
 <script>
@@ -163,7 +151,7 @@
     const livesEl = document.getElementById("lives");
     const gameOverEl = document.getElementById("gameOver");
     const restartBtn = document.getElementById("restartBtn");
-    const controlButtons = document.querySelectorAll(".control-btn");
+    const pauseOverlay = document.getElementById("pauseOverlay");
 
     // Player car
     player.style.backgroundImage = "url('player_car.png')";
@@ -174,7 +162,9 @@
     let speed = 4;
     let lives = 3;
     let keys = {};
-    let controls = { left: false, right: false };
+    let pausedByCrash = false;
+    let pointerActive = false;
+    let pointerStartX = 0;
 
     function getRoadSpecs() {
       const width = gameArea.clientWidth;
@@ -212,8 +202,8 @@
     function movePlayer() {
       const { minLeft, maxLeft } = getRoadSpecs();
       let left = parseInt(player.style.left, 10);
-      const leftPressed = keys["ArrowLeft"] || keys["a"] || keys["A"] || controls.left;
-      const rightPressed = keys["ArrowRight"] || keys["d"] || keys["D"] || controls.right;
+      const leftPressed = keys["ArrowLeft"] || keys["a"] || keys["A"];
+      const rightPressed = keys["ArrowRight"] || keys["d"] || keys["D"];
 
       if (leftPressed && left > minLeft) {
         player.style.left = Math.max(minLeft, left - 6) + "px";
@@ -233,9 +223,10 @@
 
     function moveRoadLines() {
       let lines = document.querySelectorAll(".roadLine");
+      const areaHeight = gameArea.clientHeight;
       lines.forEach(line => {
         let top = parseInt(line.style.top);
-        if (top > 500) {
+        if (top > areaHeight) {
           top = -100;
         }
         line.style.top = (top + speed) + "px";
@@ -256,9 +247,10 @@
 
     function moveEnemies() {
       let enemies = document.querySelectorAll(".enemy");
+      const areaHeight = gameArea.clientHeight;
       enemies.forEach(enemy => {
         let top = parseInt(window.getComputedStyle(enemy).getPropertyValue("top"));
-        if (top > 500) {
+        if (top > areaHeight) {
           enemy.remove();
           score++;
           scoreEl.textContent = "Score: " + score;
@@ -288,9 +280,14 @@
       enemy.remove();
       lives--;
       livesEl.textContent = "Lives: " + lives;
+      gameRunning = false;
 
       if (lives <= 0) {
         endGame();
+      } else {
+        pausedByCrash = true;
+        pauseOverlay.textContent = "Crash! Tap to continue";
+        pauseOverlay.style.display = "block";
       }
     }
 
@@ -311,8 +308,8 @@
       livesEl.textContent = "Lives: 3";
       gameOverEl.style.display = "none";
       restartBtn.style.display = "none";
-      controls.left = false;
-      controls.right = false;
+      pauseOverlay.style.display = "none";
+      pausedByCrash = false;
       keys = {};
       resetPlayerPosition();
       gameRunning = true;
@@ -321,45 +318,43 @@
 
     restartBtn.addEventListener("click", restartGame);
 
-    controlButtons.forEach(button => {
-      button.addEventListener("pointerdown", e => {
-        const dir = e.currentTarget.dataset.dir;
-        controls[dir] = true;
-      });
-
-      button.addEventListener("pointerup", e => {
-        const dir = e.currentTarget.dataset.dir;
-        controls[dir] = false;
-      });
-
-      button.addEventListener("pointerleave", e => {
-        const dir = e.currentTarget.dataset.dir;
-        controls[dir] = false;
-      });
-
-      button.addEventListener("pointercancel", e => {
-        const dir = e.currentTarget.dataset.dir;
-        controls[dir] = false;
-      });
-    });
-
-    gameArea.addEventListener("pointerdown", e => {
-      if (e.pointerType === "touch" || e.pointerType === "pen") {
-        const rect = gameArea.getBoundingClientRect();
-        const centerX = rect.left + rect.width / 2;
-        controls.left = e.clientX < centerX;
-        controls.right = e.clientX >= centerX;
+    pauseOverlay.addEventListener("click", () => {
+      if (pausedByCrash && lives > 0) {
+        pausedByCrash = false;
+        pauseOverlay.style.display = "none";
+        gameRunning = true;
+        loop();
       }
     });
 
-    gameArea.addEventListener("pointerup", () => {
-      controls.left = false;
-      controls.right = false;
+    gameArea.addEventListener("pointerdown", e => {
+      if ((e.pointerType === "touch" || e.pointerType === "pen") && !pausedByCrash) {
+        pointerActive = true;
+        pointerStartX = e.clientX;
+        gameArea.setPointerCapture(e.pointerId);
+      }
+    });
+
+    gameArea.addEventListener("pointermove", e => {
+      if (pointerActive && !pausedByCrash && (e.pointerType === "touch" || e.pointerType === "pen")) {
+        const dx = e.clientX - pointerStartX;
+        pointerStartX = e.clientX;
+        const { minLeft, maxLeft } = getRoadSpecs();
+        let left = parseInt(player.style.left, 10);
+        player.style.left = Math.min(maxLeft, Math.max(minLeft, left + dx)) + "px";
+      }
+    });
+
+    gameArea.addEventListener("pointerup", e => {
+      if (e.pointerType === "touch" || e.pointerType === "pen") {
+        pointerActive = false;
+        pointerStartX = 0;
+      }
     });
 
     gameArea.addEventListener("pointercancel", () => {
-      controls.left = false;
-      controls.right = false;
+      pointerActive = false;
+      pointerStartX = 0;
     });
 
     function loop() {
